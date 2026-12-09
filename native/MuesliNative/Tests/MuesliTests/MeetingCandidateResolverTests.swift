@@ -777,6 +777,32 @@ struct MeetingCandidateResolverTests {
         #expect(candidate.evidence.contains(.audioInputProcess))
     }
 
+    @Test("New Teams call audio in the modulehost sub-process is attributed to Teams", arguments: [false, true])
+    func teamsModuleHostAttribution(withCalendar: Bool) throws {
+        let candidate = try #require(resolver().resolve(snapshot(
+            micActive: true, cameraActive: false,
+            calendarEvent: withCalendar ? CalendarEventContext(id: "teams", title: "Group sync") : nil,
+            audioInputProcesses: [AudioProcessActivity(
+                pid: 38931, bundleID: "com.microsoft.teams2.modulehost", appName: "Microsoft Teams",
+                isRunningInput: true, isRunningOutput: true)]
+        )))
+        #expect(candidate.platform == .teams)
+        #expect(candidate.sourceBundleID == "com.microsoft.teams2")
+        #expect(candidate.sourcePID == 38931)
+        #expect(candidate.evidence.contains(.audioInputProcess))
+    }
+
+    @Test("Teams sub-process with mic only (no call audio) is not a meeting")
+    func teamsModuleHostRequiresFullDuplex() {
+        let candidate = resolver().resolve(snapshot(
+            micActive: true, cameraActive: false,
+            audioInputProcesses: [AudioProcessActivity(
+                pid: 38931, bundleID: "com.microsoft.teams2.modulehost", appName: "Microsoft Teams",
+                isRunningInput: true, isRunningOutput: false)]
+        ))
+        #expect(candidate?.platform != .teams)
+    }
+
     @Test("Slack helpers require input and output on the same process", arguments: [
         "input", "output", "idle", "split",
     ], [false, true])

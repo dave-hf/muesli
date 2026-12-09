@@ -559,12 +559,39 @@ final class MeetingCandidateResolver {
         let isSlackHelper = process.bundleID.caseInsensitiveCompare(helperBundleID) == .orderedSame
             || isHelperBundleID(process.bundleID, for: helperBundleID)
         guard process.bundleID != selfBundleID, slackBundleID != selfBundleID,
-              isSlackHelper else { return process }
+              isSlackHelper else { return canonicalDedicatedSubprocess(process) }
         return AudioProcessActivity(
             audioObjectID: process.audioObjectID,
             pid: process.pid,
             bundleID: slackBundleID,
             appName: "Slack",
+            isRunningInput: process.isRunningInput,
+            isRunningOutput: process.isRunningOutput,
+            deviceIDs: process.deviceIDs
+        )
+    }
+
+    /// Known call-media sub-processes, mapped to their parent meeting app. New Teams
+    /// runs call audio in `com.microsoft.teams2.modulehost`, not the main app, so a
+    /// camera-off Teams call never matched a dedicated app. Exact matches only: other
+    /// helpers (e.g. the Teams WebView `.helper`) play notification sounds, not calls.
+    private static let callMediaSubprocessParents: [String: String] = [
+        "com.microsoft.teams2.modulehost": "com.microsoft.teams2",
+    ]
+
+    /// Attributes a known call-media sub-process to its parent app, keeping the
+    /// sub-process's own PID and audio evidence (full-duplex still applies).
+    private func canonicalDedicatedSubprocess(_ process: AudioProcessActivity) -> AudioProcessActivity {
+        guard let parent = Self.callMediaSubprocessParents.first(where: {
+                  $0.key.caseInsensitiveCompare(process.bundleID) == .orderedSame
+              })?.value,
+              parent != selfBundleID,
+              let match = Self.dedicatedApps[parent] else { return process }
+        return AudioProcessActivity(
+            audioObjectID: process.audioObjectID,
+            pid: process.pid,
+            bundleID: parent,
+            appName: match.name,
             isRunningInput: process.isRunningInput,
             isRunningOutput: process.isRunningOutput,
             deviceIDs: process.deviceIDs
