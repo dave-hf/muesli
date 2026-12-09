@@ -2384,6 +2384,8 @@ struct AppConfig: Codable, Equatable {
     var meetingFolderRules: String = ""
     /// Use the meeting app's window title (Teams/Zoom/Meet) as the meeting title.
     var useMeetingAppWindowTitle: Bool = true
+    /// Bring muesli forward with the meeting's notes open when a recording stops.
+    var openMeetingAfterRecordingStops: Bool = true
     /// Notion internal integration token. Stored in Keychain, never in config.json.
     var notionAPIToken: String = ""
     /// Notion database (or its URL) that receives exported meetings.
@@ -2623,6 +2625,7 @@ struct AppConfig: Codable, Equatable {
         case meetingCaptureMode = "meeting_capture_mode"
         case meetingFolderRules = "meeting_folder_rules"
         case useMeetingAppWindowTitle = "use_meeting_app_window_title"
+        case openMeetingAfterRecordingStops = "open_meeting_after_recording_stops"
         case notionAPIToken = "notion_api_token"
         case notionDatabaseID = "notion_database_id"
         case notionAutoExport = "notion_auto_export"
@@ -2886,6 +2889,7 @@ struct AppConfig: Codable, Equatable {
         meetingCaptureMode = (try? c.decode(MeetingCaptureMode.self, forKey: .meetingCaptureMode)) ?? defaults.meetingCaptureMode
         meetingFolderRules = (try? c.decode(String.self, forKey: .meetingFolderRules)) ?? defaults.meetingFolderRules
         useMeetingAppWindowTitle = (try? c.decode(Bool.self, forKey: .useMeetingAppWindowTitle)) ?? defaults.useMeetingAppWindowTitle
+        openMeetingAfterRecordingStops = (try? c.decode(Bool.self, forKey: .openMeetingAfterRecordingStops)) ?? defaults.openMeetingAfterRecordingStops
         notionAPIToken = (try? c.decode(String.self, forKey: .notionAPIToken)) ?? defaults.notionAPIToken
         notionDatabaseID = (try? c.decode(String.self, forKey: .notionDatabaseID)) ?? defaults.notionDatabaseID
         notionAutoExport = (try? c.decode(Bool.self, forKey: .notionAutoExport)) ?? defaults.notionAutoExport

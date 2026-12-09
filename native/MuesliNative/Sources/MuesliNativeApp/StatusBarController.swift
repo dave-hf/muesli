@@ -340,6 +340,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         menu.setSubmenu(meetingBackendMenu, for: meetingBackendItem)
         menu.addItem(meetingBackendItem)
 
+        // The idle "Hold … to dictate" bubble; recording and dictation still show it.
+        if controller.config.recordingIndicatorStyle != .notch {
+            let idleBubble = actionItem(
+                title: "Show Dictation Bubble When Idle",
+                action: #selector(MuesliController.toggleIdleFloatingIndicator)
+            )
+            idleBubble.state = controller.config.showFloatingIndicator ? .on : .off
+            menu.addItem(idleBubble)
+        }
+
         menu.addItem(.separator())
         menu.addItem(timeTurnerMenuItem())
         if controller.config.enableFeedbackCapture {
