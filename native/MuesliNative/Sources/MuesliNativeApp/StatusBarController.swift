@@ -212,10 +212,20 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             }
             menu.addItem(actionItem(title: "Discard Meeting Recording...", action: #selector(MuesliController.discardMeetingWithConfirmation)))
         } else {
-            menu.addItem(actionItem(
-                title: "Start Meeting Recording",
-                action: #selector(MuesliController.startMeetingRecordingFromMenuBar)
-            ))
+            // Both capture modes are one click away; the last one used is remembered (✓).
+            let defaultMode = controller.config.meetingCaptureMode
+            let audio = actionItem(
+                title: "Record Meeting — Audio only",
+                action: #selector(MuesliController.startAudioMeetingRecordingFromMenuBar)
+            )
+            audio.state = defaultMode == .audio ? .on : .off
+            menu.addItem(audio)
+            let screen = actionItem(
+                title: "Record Meeting — Audio + Screen",
+                action: #selector(MuesliController.startScreenMeetingRecordingFromMenuBar)
+            )
+            screen.state = defaultMode == .audioAndScreen ? .on : .off
+            menu.addItem(screen)
         }
         menu.addItem(.separator())
 

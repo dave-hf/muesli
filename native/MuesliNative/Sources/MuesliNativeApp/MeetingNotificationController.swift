@@ -17,6 +17,10 @@ final class MeetingNotificationController {
     private var onStartRecording: (() -> Void)?
     private var onJoinAndRecord: (() -> Void)?
     private var onJoinOnly: (() -> Void)?
+    /// Optional alternative to the single start action (e.g. "Record + Screen"),
+    /// shown in a chevron dropdown next to the start button.
+    private var onSecondaryAction: (() -> Void)?
+    private var secondaryActionLabel: String?
     private var onDismiss: (() -> Void)?
     private var onAutoDismiss: (() -> Void)?
     private var splitButtonAlternatives: [MeetingJoinDefaultAction] = []
@@ -77,6 +81,8 @@ final class MeetingNotificationController {
         onStartRecording: @escaping () -> Void,
         onJoinAndRecord: (() -> Void)? = nil,
         onJoinOnly: (() -> Void)? = nil,
+        secondaryActionLabel: String? = nil,
+        onSecondaryAction: (() -> Void)? = nil,
         onDismiss: (() -> Void)? = nil,
         onAutoDismiss: (() -> Void)? = nil,
         onClose: (() -> Void)? = nil
@@ -90,6 +96,8 @@ final class MeetingNotificationController {
         self.onStartRecording = onStartRecording
         self.onJoinAndRecord = onJoinAndRecord
         self.onJoinOnly = onJoinOnly
+        self.onSecondaryAction = onSecondaryAction
+        self.secondaryActionLabel = onSecondaryAction == nil ? nil : secondaryActionLabel
         self.onDismiss = onDismiss
         self.onAutoDismiss = onAutoDismiss
 
@@ -276,16 +284,37 @@ final class MeetingNotificationController {
                 bodyAction.setAccessibilityElement(false)
                 cardView.addSubview(bodyAction)
             }
+            let hasSecondary = secondaryActionLabel != nil
+            let chevronWidth: CGFloat = hasSecondary ? 22 : 0
             let startButton = NSButton(title: actionLabel, target: self, action: #selector(handleStartRecording))
-            startButton.font = AppFonts.font(size: 12, weight: .medium)
-            startButton.frame = NSRect(x: buttonX, y: 15, width: buttonWidth, height: 30)
+            startButton.font = AppFonts.font(size: hasSecondary ? 11 : 12, weight: .medium)
+            startButton.frame = NSRect(x: buttonX, y: 15, width: buttonWidth - chevronWidth, height: 30)
             startButton.wantsLayer = true
             // The default Light accent blue carries white text at 5.2:1 on this dark card.
-            startButton.layer?.backgroundColor = NSColor.muesliHex(MuesliTheme.defaultAccentLightHex).cgColor
+            let accent = NSColor.muesliHex(MuesliTheme.defaultAccentLightHex)
+            startButton.layer?.backgroundColor = accent.cgColor
             startButton.layer?.cornerRadius = 6
+            if hasSecondary {
+                startButton.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+            }
             startButton.isBordered = false
             Self.applyTitleColor(.white, to: startButton)
             cardView.addSubview(startButton)
+
+            if let secondaryActionLabel {
+                let chevron = NSButton(title: "▾", target: self, action: #selector(handleSecondaryChevronClick(_:)))
+                chevron.font = .systemFont(ofSize: 9, weight: .medium)
+                chevron.frame = NSRect(x: buttonX + buttonWidth - chevronWidth, y: 15, width: chevronWidth, height: 30)
+                chevron.wantsLayer = true
+                chevron.layer?.backgroundColor = (accent.blended(withFraction: 0.25, of: .black) ?? accent).cgColor
+                chevron.layer?.cornerRadius = 6
+                chevron.layer?.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
+                chevron.isBordered = false
+                Self.applyTitleColor(.white, to: chevron)
+                chevron.toolTip = secondaryActionLabel
+                chevron.setAccessibilityLabel(secondaryActionLabel)
+                cardView.addSubview(chevron)
+            }
         }
 
         panel.contentView = contentView
@@ -330,6 +359,8 @@ final class MeetingNotificationController {
         onStartRecording = nil
         onJoinAndRecord = nil
         onJoinOnly = nil
+        onSecondaryAction = nil
+        secondaryActionLabel = nil
         onDismiss = nil
         onAutoDismiss = nil
         splitButtonAlternatives = []
@@ -432,6 +463,23 @@ final class MeetingNotificationController {
             self?.close()
             action?()
         }
+    }
+
+    @objc private func handleSecondaryAction() {
+        let action = onSecondaryAction
+        animateOut { [weak self] in
+            self?.close()
+            action?()
+        }
+    }
+
+    @objc private func handleSecondaryChevronClick(_ sender: NSButton) {
+        guard let secondaryActionLabel else { return }
+        let menu = NSMenu()
+        let item = NSMenuItem(title: secondaryActionLabel, action: #selector(handleSecondaryAction), keyEquivalent: "")
+        item.target = self
+        menu.addItem(item)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
     }
 
     @objc private func handleJoinAndRecord() {

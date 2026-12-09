@@ -2377,6 +2377,19 @@ struct AppConfig: Codable, Equatable {
     var scheduledMeetingNotificationLeadTime: ScheduledMeetingNotificationLeadTime = .atStart
     var meetingJoinDefaultAction: MeetingJoinDefaultAction = .fallback
     var showMeetingDetectionNotification: Bool = true
+    /// What new meeting recordings capture by default (remembered from the last manual choice).
+    var meetingCaptureMode: MeetingCaptureMode = .audio
+    /// One rule per line: `keyword = Folder name`. A meeting whose title contains the
+    /// keyword (case-insensitive) is filed into that folder when it finishes.
+    var meetingFolderRules: String = ""
+    /// Use the meeting app's window title (Teams/Zoom/Meet) as the meeting title.
+    var useMeetingAppWindowTitle: Bool = true
+    /// Notion internal integration token. Stored in Keychain, never in config.json.
+    var notionAPIToken: String = ""
+    /// Notion database (or its URL) that receives exported meetings.
+    var notionDatabaseID: String = ""
+    /// Export every finished meeting to Notion automatically.
+    var notionAutoExport: Bool = false
     var meetingAutoStopEnabled: Bool = false
     var mutedMeetingDetectionAppBundleIDs: [String] = []
     var meetingRecordingSavePolicy: MeetingRecordingSavePolicy = .never
@@ -2607,6 +2620,12 @@ struct AppConfig: Codable, Equatable {
         case scheduledMeetingNotificationLeadTime = "scheduled_meeting_notification_lead_time"
         case meetingJoinDefaultAction = "meeting_join_default_action"
         case showMeetingDetectionNotification = "show_meeting_detection_notification"
+        case meetingCaptureMode = "meeting_capture_mode"
+        case meetingFolderRules = "meeting_folder_rules"
+        case useMeetingAppWindowTitle = "use_meeting_app_window_title"
+        case notionAPIToken = "notion_api_token"
+        case notionDatabaseID = "notion_database_id"
+        case notionAutoExport = "notion_auto_export"
         case meetingAutoStopEnabled = "meeting_auto_stop_enabled"
         case mutedMeetingDetectionAppBundleIDs = "muted_meeting_detection_app_bundle_ids"
         case meetingRecordingSavePolicy = "meeting_recording_save_policy"
@@ -2864,6 +2883,12 @@ struct AppConfig: Codable, Equatable {
             (try? c.decode(MeetingJoinDefaultAction.self, forKey: .meetingJoinDefaultAction))
             ?? defaults.meetingJoinDefaultAction
         showMeetingDetectionNotification = decodedShowMeetingDetectionNotification ?? defaults.showMeetingDetectionNotification
+        meetingCaptureMode = (try? c.decode(MeetingCaptureMode.self, forKey: .meetingCaptureMode)) ?? defaults.meetingCaptureMode
+        meetingFolderRules = (try? c.decode(String.self, forKey: .meetingFolderRules)) ?? defaults.meetingFolderRules
+        useMeetingAppWindowTitle = (try? c.decode(Bool.self, forKey: .useMeetingAppWindowTitle)) ?? defaults.useMeetingAppWindowTitle
+        notionAPIToken = (try? c.decode(String.self, forKey: .notionAPIToken)) ?? defaults.notionAPIToken
+        notionDatabaseID = (try? c.decode(String.self, forKey: .notionDatabaseID)) ?? defaults.notionDatabaseID
+        notionAutoExport = (try? c.decode(Bool.self, forKey: .notionAutoExport)) ?? defaults.notionAutoExport
         let legacyAutoStop = try? decoder.container(keyedBy: LegacyAutoStopCodingKey.self)
             .decode(Bool.self, forKey: .zoomMeetingAutoStopEnabled)
         meetingAutoStopEnabled = (try? c.decode(Bool.self, forKey: .meetingAutoStopEnabled))

@@ -288,6 +288,11 @@ final class FloatingIndicatorController: NSObject {
     private(set) var state: DictationState = .idle
     private var dictationPresentation: DictationState = .idle
     private var meetingPowerProvider: (() -> Float)?
+    /// Call-audio (system output) level during meetings. When set, the classic
+    /// pill splits its bars into a dual meter: left = your mic, right = call audio.
+    var meetingSystemPowerProvider: (() -> Float)?
+    private var smoothedSystemAmplitude: CGFloat = 0
+    private static let systemMeterColor = NSColor(calibratedRed: 0.45, green: 0.78, blue: 1.0, alpha: 0.95)
     private var hasDictationOverlap: Bool { isMeetingRecording && dictationPresentation != .idle }
     var overlapMeetingStatus: String? {
         (hasDictationOverlap || meetingFeedbackMessage != nil) ? (isMeetingRecordingPaused ? "Meeting paused" : "Meeting recording") : nil
@@ -744,7 +749,10 @@ final class FloatingIndicatorController: NSObject {
             notchIndicator.updateMeetingTranscript(transcript: "", partialYou: "", partialOthers: "")
         }
         setState(dictationPresentation, config: config)
-        if !recording { meetingPowerProvider = nil }
+        if !recording {
+            meetingPowerProvider = nil
+            meetingSystemPowerProvider = nil
+        }
     }
 
     func setRecordingWaveformWaiting(config: AppConfig) {
@@ -2139,6 +2147,16 @@ final class FloatingIndicatorController: NSObject {
         } else {
             levelAmplitude = 0
         }
+        // Dual meter during meetings: left bars = your mic, right bars = call audio.
+        let dualMeter = waveformAnimationMode == .level && isMeetingRecording && !hasDictationOverlap
+            && meetingSystemPowerProvider != nil && barLayers.count >= 5
+        var systemAmplitude: CGFloat = 0
+        if dualMeter {
+            let raw = IndicatorWaveformDynamics.amplitude(decibels: meetingSystemPowerProvider?() ?? -160)
+            smoothedSystemAmplitude = IndicatorWaveformDynamics.smooth(raw, previous: smoothedSystemAmplitude)
+            systemAmplitude = smoothedSystemAmplitude
+        }
+        let micBarColor = NSColor.white.withAlphaComponent(0.85).cgColor
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -2146,9 +2164,25 @@ final class FloatingIndicatorController: NSObject {
             let m = IndicatorWaveformDynamics.standingWeight(index: i, count: barLayers.count)
             let amplitude: CGFloat
             switch waveformAnimationMode {
+            case .level where dualMeter:
+                let middle = barLayers.count / 2
+                if i < middle {
+                    amplitude = max(0.12, levelAmplitude * (i == middle - 1 ? 1 : 0.8))
+                    bar.backgroundColor = micBarColor
+                    bar.opacity = 0.9
+                } else if i == middle {
+                    amplitude = 0
+                    bar.opacity = 0.25
+                    bar.backgroundColor = micBarColor
+                } else {
+                    amplitude = max(0.12, systemAmplitude * (i == middle + 1 ? 1 : 0.8))
+                    bar.backgroundColor = Self.systemMeterColor.cgColor
+                    bar.opacity = 0.95
+                }
             case .level:
                 amplitude = levelAmplitude * m
                 bar.opacity = 0.85
+                bar.backgroundColor = micBarColor
             case .waiting:
                 let phase = elapsed * 5.8 + CGFloat(i) * 0.72
                 amplitude = 0.28 + (sin(phase) + 1) * 0.22 * m

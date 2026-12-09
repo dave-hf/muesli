@@ -15,10 +15,27 @@ public struct ConfigCredentials: Codable, Equatable, Sendable {
     public var custom: String = ""
     public var customCommand: String = ""
     public var customHeaders: [CustomLLMRequestHeader] = []
+    public var notion: String = ""
     public init() {}
     public static let account = "provider-config"
     public var isEmpty: Bool {
         openAI.isEmpty && anthropic.isEmpty && custom.isEmpty && customCommand.isEmpty && customHeaders.isEmpty
+            && notion.isEmpty
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case openAI, anthropic, custom, customCommand, customHeaders, notion
+    }
+
+    /// Tolerant decoding: Keychain items written by older builds lack newer fields.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        openAI = try c.decodeIfPresent(String.self, forKey: .openAI) ?? ""
+        anthropic = try c.decodeIfPresent(String.self, forKey: .anthropic) ?? ""
+        custom = try c.decodeIfPresent(String.self, forKey: .custom) ?? ""
+        customCommand = try c.decodeIfPresent(String.self, forKey: .customCommand) ?? ""
+        customHeaders = try c.decodeIfPresent([CustomLLMRequestHeader].self, forKey: .customHeaders) ?? []
+        notion = try c.decodeIfPresent(String.self, forKey: .notion) ?? ""
     }
 }
 
