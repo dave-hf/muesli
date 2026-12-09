@@ -79,6 +79,11 @@ enum MeetingWindowTitleReader {
                 changed = true
             }
         }
+        // New Teams titles read "Meeting | Organization | account@company.com | Microsoft Teams":
+        // keep only the meeting name.
+        if raw.contains("Microsoft Teams"), let first = title.components(separatedBy: " | ").first {
+            title = first.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         for prefix in prefixes where title.hasPrefix(prefix) {
             title = String(title.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
         }

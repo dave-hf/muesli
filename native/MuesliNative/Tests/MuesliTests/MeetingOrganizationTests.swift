@@ -38,6 +38,8 @@ struct MeetingWindowTitleReaderTests {
         #expect(MeetingWindowTitleReader.clean("Learner pod weekly | Microsoft Teams") == "Learner pod weekly")
         #expect(MeetingWindowTitleReader.clean("Meet - Kon sync - Google Chrome") == "Kon sync")
         #expect(MeetingWindowTitleReader.clean("Design review - Zoom") == "Design review")
+        #expect(MeetingWindowTitleReader.clean(
+            "Learner pod - Retrospective | Learnlight | someone@example.com | Microsoft Teams") == "Learner pod - Retrospective")
     }
 
     @Test func rejectsGenericAndSectionTitles() {

@@ -2570,9 +2570,15 @@ final class FloatingIndicatorController: NSObject {
         }
     }
 
+    /// Above `.floating`: meeting apps (New Teams' meeting/compact windows, Zoom's
+    /// "always on top") also use `.floating`, and the most recently raised window at
+    /// the same level would bury the pill and its level meter. Same level as the
+    /// notch indicator and the feedback capture overlay.
+    static let indicatorWindowLevel: NSWindow.Level = .statusBar
+
     private func createPanel(config: AppConfig) {
         let panel = makePanel(frameForState(.idle, config: config))
-        panel.level = .floating
+        panel.level = Self.indicatorWindowLevel
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -2621,7 +2627,7 @@ final class FloatingIndicatorController: NSObject {
         guard isComputerUseCursorMode else { return }
         isComputerUseCursorMode = false
         panel?.ignoresMouseEvents = false
-        panel?.level = .floating
+        panel?.level = Self.indicatorWindowLevel
         if restoreFrame, let frame = computerUseCursorReturnFrame {
             panel?.setFrame(frame, display: true)
             contentView?.frame = NSRect(origin: .zero, size: frame.size)
