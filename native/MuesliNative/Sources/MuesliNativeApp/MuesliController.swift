@@ -8268,6 +8268,13 @@ public final class MuesliController: NSObject {
         )
     }
 
+    /// Menu bar shortcut for Settings → Appearance → "Keep visible when idle".
+    @objc func toggleIdleFloatingIndicator() {
+        updateConfig { $0.showFloatingIndicator.toggle() }
+        refreshIndicatorVisibility()
+        statusBarController?.refresh()
+    }
+
     @objc func startAudioMeetingRecordingFromMenuBar() {
         startMeetingRecordingFromEntryPoint(
             dashboardWindowPresentation: .compactMeetingTrailing,
@@ -9915,6 +9922,13 @@ public final class MuesliController: NSObject {
             syncAppState()
         }
         indicator.setMeetingRecording(false, config: config)
+        // Bring muesli forward on the finished meeting (its notes fill in as processing
+        // completes). Not for system sleep or an automatic switch to the next calendar meeting.
+        if let liveMeetingID, config.openMeetingAfterRecordingStops,
+           !forSystemSuspension, !preservingCalendarSwitch {
+            showMeetingDocument(id: liveMeetingID)
+            presentHistoryWindow(tab: .meetings)
+        }
         let processingID = UUID()
         setMeetingProcessingStage(.stoppingCapture, processingID: processingID)
         sessionToStop.onProgress = { [weak self] stage in

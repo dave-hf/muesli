@@ -2492,6 +2492,13 @@ struct SettingsView: View {
                     settingsControl("meeting_window_title")
                 }
                 Divider().background(MuesliTheme.surfaceBorder)
+                settingsCompactRow(
+                    "Open the meeting when recording stops",
+                    description: "Brings muesli to the front on the finished meeting, including when a meeting ends on its own."
+                ) {
+                    settingsControl("open_meeting_after_stop")
+                }
+                Divider().background(MuesliTheme.surfaceBorder)
                 settingsCompactRow("Auto-record calendar meetings") {
                     settingsControl("auto_record_meetings")
                 }
