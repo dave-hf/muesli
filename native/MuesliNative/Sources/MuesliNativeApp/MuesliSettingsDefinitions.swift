@@ -698,6 +698,7 @@ extension MuesliController {
         menu("meeting_capture_mode", "Default meeting capture", MeetingCaptureMode.allCases, \.meetingCaptureMode, title: { $0.label })
         toggle("meeting_window_title", "Use the meeting app's window title", \.useMeetingAppWindowTitle)
         toggle("open_meeting_after_stop", "Open the meeting when recording stops", \.openMeetingAfterRecordingStops)
+        toggle("filter_mic_echo", "Remove call audio echoed into your mic", \.filterMicEchoInMeetings)
         toggle("notion_auto_export", "Export finished meetings to Notion", \.notionAutoExport)
         toggle("meeting_auto_stop", "Stop recording when a meeting ends", \.meetingAutoStopEnabled,
                apply: setMeetingAutoStopEnabled)
