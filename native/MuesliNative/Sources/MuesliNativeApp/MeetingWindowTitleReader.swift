@@ -68,6 +68,10 @@ enum MeetingWindowTitleReader {
         return nil
     }
 
+    private static func looksLikeEmail(_ segment: String) -> Bool {
+        segment.range(of: #"^\s*[^\s@|]+@[^\s@|]+\.[A-Za-z]{2,}\s*$"#, options: .regularExpression) != nil
+    }
+
     static func clean(_ raw: String) -> String? {
         var title = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         // Browser titles may carry several suffixes ("Meet - x - Google Chrome - Profile").
@@ -79,10 +83,12 @@ enum MeetingWindowTitleReader {
                 changed = true
             }
         }
-        // New Teams titles read "Meeting | Organization | account@company.com | Microsoft Teams":
-        // keep only the meeting name.
-        if raw.contains("Microsoft Teams"), let first = title.components(separatedBy: " | ").first {
-            title = first.trimmingCharacters(in: .whitespacesAndNewlines)
+        // New Teams titles read "Meeting | Organization | account@company.com" (sometimes
+        // followed by "| Microsoft Teams"): keep only the meeting name.
+        let segments = title.components(separatedBy: " | ")
+        if segments.count > 1,
+           raw.contains("Microsoft Teams") || segments.dropFirst().contains(where: Self.looksLikeEmail) {
+            title = segments[0].trimmingCharacters(in: .whitespacesAndNewlines)
         }
         for prefix in prefixes where title.hasPrefix(prefix) {
             title = String(title.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
