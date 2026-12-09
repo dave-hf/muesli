@@ -2499,6 +2499,13 @@ struct SettingsView: View {
                     settingsControl("open_meeting_after_stop")
                 }
                 Divider().background(MuesliTheme.surfaceBorder)
+                settingsCompactRow(
+                    "Remove call audio echoed into your mic",
+                    description: "When the call plays on your speakers, drops \"You\" lines that only repeat what someone on the call just said."
+                ) {
+                    settingsControl("filter_mic_echo")
+                }
+                Divider().background(MuesliTheme.surfaceBorder)
                 settingsCompactRow("Auto-record calendar meetings") {
                     settingsControl("auto_record_meetings")
                 }

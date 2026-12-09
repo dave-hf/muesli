@@ -1068,7 +1068,22 @@ final class MeetingSession {
             diarizationSegments: diarizationSegments,
             micDiarizationSegments: micDiarizationSegments
         )
-        let protectedTranscriptInputs = reconciledTranscriptInputs
+        var protectedTranscriptInputs = reconciledTranscriptInputs
+        if config.filterMicEchoInMeetings {
+            let echo = MicEchoFilter.filter(
+                micSegments: reconciledTranscriptInputs.micSegments,
+                systemSegments: reconciledTranscriptInputs.systemSegments
+            )
+            if echo.removedCount > 0 {
+                protectedTranscriptInputs = ReconciledTranscriptInputs(
+                    micSegments: echo.micSegments,
+                    systemSegments: reconciledTranscriptInputs.systemSegments,
+                    diarizationSegments: reconciledTranscriptInputs.diarizationSegments,
+                    micDiarizationSegments: reconciledTranscriptInputs.micDiarizationSegments
+                )
+            }
+            fputs("[meeting] mic echo filter removed \(echo.removedCount) turns (\(echo.removedWordCount) words)\n", stderr)
+        }
 
         let mixedModels = usesStreamingFinalTranscript && (!micTailFinalized || (lastSystemChunkURL != nil && !systemTailFinalized))
         let analyticsModel = mixedModels ? AnalyticsModel.catalog(provider: "mixed", model: "mixed")
