@@ -40,6 +40,9 @@ struct MeetingWindowTitleReaderTests {
         #expect(MeetingWindowTitleReader.clean("Design review - Zoom") == "Design review")
         #expect(MeetingWindowTitleReader.clean(
             "Learner pod - Retrospective | Learnlight | someone@example.com | Microsoft Teams") == "Learner pod - Retrospective")
+        #expect(MeetingWindowTitleReader.clean(
+            "Product Roadmap Review | Learnlight | someone@example.com") == "Product Roadmap Review")
+        #expect(MeetingWindowTitleReader.clean("Q3 plan | Budget review") == "Q3 plan | Budget review")
     }
 
     @Test func rejectsGenericAndSectionTitles() {
