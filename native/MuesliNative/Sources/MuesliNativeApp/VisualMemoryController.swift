@@ -275,6 +275,69 @@ final class VisualMemoryController {
         reload()
     }
 
+    /// Picks the meeting window to record without asking: a window owned by one of
+    /// `bundleIDs` (in priority order), preferring call-like titles, then the largest.
+    static func autoSelectMeetingWindow(from windows: [SCWindow], bundleIDs: [String]) -> SCWindow? {
+        let selfPID = ProcessInfo.processInfo.processIdentifier
+        let callHints = ["meeting", "call", "reunión", "llamada", "zoom meeting", "meet -", "meet –", "huddle"]
+        for bundleID in bundleIDs where !bundleID.isEmpty {
+            let candidates = windows.filter { window in
+                guard let app = window.owningApplication, app.processID != selfPID,
+                      app.bundleIdentifier == bundleID,
+                      window.windowLayer == 0, window.frame.width > 200, window.frame.height > 150 else { return false }
+                return true
+            }
+            guard !candidates.isEmpty else { continue }
+            func score(_ window: SCWindow) -> (Int, CGFloat) {
+                let title = (window.title ?? "").lowercased()
+                let hinted = callHints.contains { title.contains($0) } ? 1 : 0
+                return (hinted, window.frame.width * window.frame.height)
+            }
+            return candidates.max { score($0) < score($1) }
+        }
+        return nil
+    }
+
+    /// Starts screen recording directly on the meeting app's window when one is found;
+    /// otherwise falls back to the source picker (when a presentation window is available).
+    func requestAutomaticRecording(meetingID: Int64, sessionID: UUID, startedAt: Date, preferredBundleIDs: [String],
+                                   fallbackPresentationWindow: @escaping () -> NSWindow?, isStillActive: @escaping () -> Bool) {
+        guard recordingMeetingID == nil, !isPreparing, !isFinalizing else { return }
+        isPreparing = true; message = nil; messageMeetingID = meetingID; token = UUID()
+        recordingNeedsScreenPermission = false
+        let attempt = token
+        startTask = Task {
+            var fallBackToPicker = false
+            do {
+                defer { if token == attempt { isPreparing = false } }
+                await initializationTask?.value
+                guard token == attempt, isStillActive() else { return }
+                if !CGPreflightScreenCaptureAccess() { FeaturePermission.screenRecording.request() }
+                guard CGPreflightScreenCaptureAccess() else {
+                    recordingNeedsScreenPermission = true
+                    throw ScreenVideoRecorder.error("Allow Screen Recording in System Settings, then try again.")
+                }
+                let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+                guard token == attempt, isStillActive() else { return }
+                guard let window = Self.autoSelectMeetingWindow(from: content.windows, bundleIDs: preferredBundleIDs),
+                      let app = window.owningApplication else {
+                    fallBackToPicker = true
+                    return
+                }
+                ProductAnalytics.event(.meeting_video, .started)
+                filter = SCContentFilter(desktopIndependentWindow: window)
+                sourceName = "\(app.applicationName) — \(window.title?.isEmpty == false ? window.title! : "Meeting window")"
+                meetingStart = startedAt; recordingMeetingID = meetingID; recordingSessionID = sessionID; pauseState = .init()
+                try await beginClip(attempt: attempt)
+                recordedSessions.insert(sessionID)
+            } catch { message = error.localizedDescription; recordingMeetingID = nil; filter = nil }
+            if fallBackToPicker, token == attempt, isStillActive(), let window = fallbackPresentationWindow() {
+                requestRecording(meetingID: meetingID, sessionID: sessionID, startedAt: startedAt,
+                                 presentationWindow: window, isStillActive: isStillActive)
+            }
+        }
+    }
+
     func requestRecording(meetingID: Int64, sessionID: UUID, startedAt: Date, presentationWindow: NSWindow, isStillActive: @escaping () -> Bool) {
         guard recordingMeetingID == nil, !isPreparing, !isFinalizing else { return }
         ProductAnalytics.event(.meeting_video, .started)

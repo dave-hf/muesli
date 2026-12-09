@@ -106,6 +106,7 @@ final class ConfigStore {
         value.openAI = config.openAIAPIKey; value.anthropic = config.anthropicAPIKey
         value.custom = config.customLLMAPIKey; value.customCommand = config.customLLMAPIKeyCommand
         value.customHeaders = config.customLLMHeaders
+        value.notion = config.notionAPIToken
         return value
     }
 
@@ -113,6 +114,7 @@ final class ConfigStore {
         config.openAIAPIKey = value.openAI; config.anthropicAPIKey = value.anthropic
         config.customLLMAPIKey = value.custom; config.customLLMAPIKeyCommand = value.customCommand
         config.customLLMHeaders = value.customHeaders
+        config.notionAPIToken = value.notion
     }
 
     private func writeSanitized(_ config: AppConfig) throws {

@@ -854,6 +854,7 @@ struct MeetingDetailView: View {
         HStack(spacing: MuesliTheme.spacing8) {
             recordingRecoveryHeaderAction(for: meeting)
             resumeChooserIfAvailable(for: meeting)
+            notionExportButton(for: meeting)
             exportMenu(for: meeting)
 
             if isSummarizing {
@@ -1319,6 +1320,39 @@ struct MeetingDetailView: View {
         .accessibilityLabel(label)
     }
 
+    /// One click: creates a page for this meeting in the configured Notion database and opens it.
+    @ViewBuilder
+    private func notionExportButton(for meeting: MeetingRecord) -> some View {
+        let configured = !appState.config.notionAPIToken.isEmpty && !appState.config.notionDatabaseID.isEmpty
+        if configured && meeting.status != .recording {
+            Button {
+                controller.exportMeetingToNotion(id: meeting.id)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.up.right.square")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("Notion")
+                        .font(MuesliTheme.font(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(MuesliTheme.textPrimary)
+                .padding(.horizontal, MuesliTheme.spacing12)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: MuesliTheme.cornerSmall)
+                        .fill(MuesliTheme.accent.opacity(0.10))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: MuesliTheme.cornerSmall)
+                        .strokeBorder(MuesliTheme.accent.opacity(0.30), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help("Export this meeting to your Notion database")
+            .disabled(isEditingNotes || isEditingTranscript)
+        }
+    }
+
     @ViewBuilder
     private func exportMenu(for meeting: MeetingRecord) -> some View {
         let currentContent: MeetingExportContent = documentMode == .transcript ? .transcript : .notes
@@ -1335,6 +1369,12 @@ struct MeetingDetailView: View {
             } label: {
                 Label("Export Full Meeting", systemImage: "doc.on.doc")
             }
+            Button {
+                controller.exportMeetingToNotion(id: meeting.id)
+            } label: {
+                Label("Export to Notion", systemImage: "arrow.up.right.square")
+            }
+            .disabled(appState.config.notionAPIToken.isEmpty || appState.config.notionDatabaseID.isEmpty)
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "square.and.arrow.up")

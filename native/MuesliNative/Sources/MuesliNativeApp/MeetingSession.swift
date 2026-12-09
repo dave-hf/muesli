@@ -287,6 +287,29 @@ final class MeetingSession {
         return meetingMicRecorder.currentPower()
     }
 
+    /// Latest system-audio (call audio) RMS level in dB, with the time it was measured.
+    private let systemPowerState = OSAllocatedUnfairLock<(db: Float, at: Date)>(initialState: (-160, .distantPast))
+
+    /// Current system-audio power level for the meeting level meter.
+    func currentSystemPower() -> Float {
+        if isPaused { return -160 }
+        let state = systemPowerState.withLock { $0 }
+        guard Date().timeIntervalSince(state.at) < 1 else { return -160 }
+        return state.db
+    }
+
+    private func noteSystemPower(_ samples: [Int16]) {
+        guard !samples.isEmpty else { return }
+        var sumSquares: Double = 0
+        for sample in samples {
+            let value = Double(sample) / 32768.0
+            sumSquares += value * value
+        }
+        let rms = sqrt(sumSquares / Double(samples.count))
+        let db = rms > 0 ? Float(20 * log10(rms)) : -160
+        systemPowerState.withLock { $0 = (max(db, -160), Date()) }
+    }
+
     private(set) var startTime: Date?
     var isRecording: Bool { capturePhase.isRecording }
     var isPaused: Bool { capturePhase == .paused }
@@ -1432,6 +1455,7 @@ final class MeetingSession {
             self?.enqueueRealtimeMicSamples(samples)
         }
         systemAudioRecorder.onPCMSamples = { [weak self] samples in
+            self?.noteSystemPower(samples)
             self?.enqueueRealtimeSystemSamples(samples)
         }
     }

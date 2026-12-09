@@ -977,6 +977,8 @@ public final class MuesliController: NSObject {
     }
     private var pendingCalendarRecordingSwitch: PendingCalendarRecordingSwitch?
     private var activeMeetingAutoStop = MeetingAutoStopTracker()
+    /// One-shot capture mode chosen at an explicit entry point (menu, notification).
+    private var pendingMeetingCaptureMode: MeetingCaptureMode?
     private var activeMeetingSignalLossResponse: MeetingSignalLossResponse = .none
     private var meetingAutoStopObserver: MeetingAutoStopObserver?
     private var meetingAutoStopMeetingID: Int64?
@@ -8266,6 +8268,76 @@ public final class MuesliController: NSObject {
         )
     }
 
+    @objc func startAudioMeetingRecordingFromMenuBar() {
+        startMeetingRecordingFromEntryPoint(
+            dashboardWindowPresentation: .compactMeetingTrailing,
+            captureMode: .audio
+        )
+    }
+
+    @objc func startScreenMeetingRecordingFromMenuBar() {
+        startMeetingRecordingFromEntryPoint(
+            dashboardWindowPresentation: .compactMeetingTrailing,
+            captureMode: .audioAndScreen
+        )
+    }
+
+    /// Bundle IDs whose windows are worth recording for the current meeting, most specific first.
+    private func preferredMeetingWindowBundleIDs() -> [String] {
+        var ids: [String] = []
+        if let bundle = activeMeetingAutoStop.source?.sourceBundleID { ids.append(bundle) }
+        if let bundle = recentMeetingActivityCandidate()?.sourceBundleID { ids.append(bundle) }
+        ids += ["com.microsoft.teams2", "com.microsoft.teams", "us.zoom.xos", "com.webex.meetingmanager",
+                "com.cisco.webexmeetingsapp", "com.apple.FaceTime", "com.tinyspeck.slackmacgap"]
+        var seen = Set<String>()
+        return ids.filter { seen.insert($0).inserted }
+    }
+
+    /// Titles that only name the app, not the meeting, and may be replaced by the window title.
+    nonisolated static func isGenericMeetingTitle(_ title: String) -> Bool {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let generic: Set<String> = ["", "Meeting", "Google Meet", "Microsoft Teams", "Zoom", "Webex", "Meet"]
+        return generic.contains(trimmed) || MeetingDetector.dedicatedApps.values.contains(trimmed)
+            || MeetingDetector.browserApps.values.contains(trimmed)
+    }
+
+    /// Replaces a generic title ("Meeting", "Teams") with the meeting app's window title,
+    /// e.g. "Learner pod weekly | Microsoft Teams" -> "Learner pod weekly". Retries a few
+    /// times because the call window often appears after recording starts. A title set
+    /// this way counts as a live rename, so the AI-generated title will not replace it.
+    private func adoptMeetingAppWindowTitle(meetingID: Int64, originalTitle: String, attemptsLeft: Int) {
+        guard config.useMeetingAppWindowTitle, Self.isGenericMeetingTitle(originalTitle),
+              activeMeetingID == meetingID,
+              (try? dictationStore.meeting(id: meetingID))?.title == originalTitle else { return }
+        if let windowTitle = MeetingWindowTitleReader.meetingTitle(bundleIDs: preferredMeetingWindowBundleIDs()),
+           windowTitle != originalTitle {
+            updateMeetingTitle(id: meetingID, title: windowTitle)
+            return
+        }
+        guard attemptsLeft > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+            self?.adoptMeetingAppWindowTitle(meetingID: meetingID, originalTitle: originalTitle, attemptsLeft: attemptsLeft - 1)
+        }
+    }
+
+    /// Starts screen recording for a meeting that was started in Audio + Screen mode.
+    private func startMeetingScreenRecordingAutomatically() {
+        guard let session = activeMeetingSession, let id = activeMeetingID, !session.isPaused,
+              visualMemory.recordingMeetingID == nil else { return }
+        visualMemory.flushRecordingAudio = { [weak session] in session?.flushScreenRecordingAudio() }
+        let router = visualMemory.audioRouter
+        session.setScreenAudioSink { samples, microphone, startFrame in router.append(samples, microphone: microphone, startFrame: startFrame) }
+        visualMemory.requestAutomaticRecording(
+            meetingID: id,
+            sessionID: session.screenRecordingSessionID,
+            startedAt: session.startTime ?? Date(),
+            preferredBundleIDs: preferredMeetingWindowBundleIDs(),
+            fallbackPresentationWindow: { [weak self] in self?.alertPresentationWindow(showHistoryIfNeeded: true) }
+        ) { [weak self] in
+            self?.activeMeetingID == id && self?.activeMeetingSession?.isPaused == false
+        }
+    }
+
     @objc func stopMeetingRecordingFromMenuBar(_ sender: NSMenuItem) {
         guard let sessionID = sender.representedObject as? UUID,
               sessionID == activeMeetingRecordingSessionID else { return }
@@ -8369,9 +8441,17 @@ public final class MuesliController: NSObject {
         presentation: MeetingStartPresentation = .foregroundNotes,
         startOrigin: MeetingRecordingStartOrigin = .manual,
         dashboardWindowPresentation: DashboardWindowPresentation = .restored,
-        folderID: Int64? = nil
+        folderID: Int64? = nil,
+        captureMode: MeetingCaptureMode? = nil
     ) -> Bool {
         guard ensureOnboardingBeforeDashboard() else { return false }
+        if let captureMode, !isMeetingRecording(), !isStartingMeetingRecording {
+            // An explicit choice becomes the remembered default for later starts.
+            pendingMeetingCaptureMode = captureMode
+            if config.meetingCaptureMode != captureMode {
+                updateConfig { $0.meetingCaptureMode = captureMode }
+            }
+        }
         if isMeetingRecording() {
             if presentation.presentsHistoryWindow {
                 presentHistoryWindow(
@@ -9325,7 +9405,16 @@ public final class MuesliController: NSObject {
                 indicator.powerProvider = { [weak meetingSession] in
                     meetingSession?.currentPower() ?? -160
                 }
+                indicator.meetingSystemPowerProvider = { [weak meetingSession] in
+                    meetingSession?.currentSystemPower() ?? -160
+                }
                 indicator.setMeetingRecording(true, config: config)
+                let captureMode = pendingMeetingCaptureMode ?? self.config.meetingCaptureMode
+                pendingMeetingCaptureMode = nil
+                if captureMode == .audioAndScreen {
+                    startMeetingScreenRecordingAutomatically()
+                }
+                adoptMeetingAppWindowTitle(meetingID: meetingID, originalTitle: title, attemptsLeft: 3)
                 statusBarController?.refresh()
                 syncAppState()
                 scheduleMeetingEndNotification(endDate: endDate, title: title)
@@ -10169,7 +10258,80 @@ public final class MuesliController: NSObject {
                 )
             }
         }
+        applyMeetingFolderRules(meetingID: persistenceResult.meetingID)
+        if config.notionAutoExport {
+            exportMeetingToNotion(id: persistenceResult.meetingID, interactive: false)
+        }
         return persistenceResult
+    }
+
+    // MARK: - Title-based folders
+
+    /// Files a finished meeting into the folder named by the first matching title rule.
+    /// Meetings already in a folder (e.g. started from one) are left where they are.
+    /// A missing folder is created.
+    func applyMeetingFolderRules(meetingID: Int64) {
+        let rules = MeetingFolderRules.parse(config.meetingFolderRules)
+        guard !rules.isEmpty,
+              let meeting = try? dictationStore.meeting(id: meetingID),
+              meeting.folderID == nil,
+              let folderName = MeetingFolderRules.folderName(forTitle: meeting.title, rules: rules) else { return }
+        do {
+            let folders = try dictationStore.listFolders()
+            let folderID = try folders.first(where: { $0.name.caseInsensitiveCompare(folderName) == .orderedSame })?.id
+                ?? dictationStore.createFolder(name: folderName)
+            try dictationStore.moveMeeting(id: meetingID, toFolder: folderID)
+            syncAppState()
+        } catch {
+            fputs("[muesli-native] folder rule failed for meeting \(meetingID): \(ContentPrivacy.shared.logDescription(error))\n", stderr)
+        }
+    }
+
+    /// Re-applies folder rules to every meeting that is not in a folder yet.
+    func applyMeetingFolderRulesToUnfiledMeetings() -> Int {
+        guard let rows = try? dictationStore.recentMeetings(limit: 1000) else { return 0 }
+        var moved = 0
+        for row in rows where row.folderID == nil {
+            applyMeetingFolderRules(meetingID: row.id)
+            if (try? dictationStore.meeting(id: row.id))?.folderID != nil { moved += 1 }
+        }
+        return moved
+    }
+
+    // MARK: - Notion export
+
+    private var notionExportInFlight: Set<Int64> = []
+
+    /// Exports a meeting to the configured Notion database. Interactive exports open the
+    /// new page on success and show an alert on failure; automatic ones only log.
+    func exportMeetingToNotion(id: Int64, interactive: Bool = true) {
+        guard !notionExportInFlight.contains(id),
+              let meeting = try? dictationStore.meeting(id: id) else { return }
+        let token = config.notionAPIToken
+        let database = config.notionDatabaseID
+        let folderName = meeting.folderID.flatMap { folderID in
+            (try? dictationStore.listFolders())?.first(where: { $0.id == folderID })?.name
+        }
+        notionExportInFlight.insert(id)
+        Task { @MainActor [weak self] in
+            do {
+                let result = try await MeetingNotionExporter.export(
+                    meeting: meeting, folderName: folderName, token: token, databaseInput: database)
+                self?.notionExportInFlight.remove(id)
+                if interactive, let url = result.pageURL {
+                    NSWorkspace.shared.open(url)
+                }
+            } catch {
+                self?.notionExportInFlight.remove(id)
+                fputs("[muesli-native] notion export failed for meeting \(id): \(error.localizedDescription)\n", stderr)
+                if interactive {
+                    let alert = NSAlert()
+                    alert.messageText = "Couldn't export to Notion"
+                    alert.informativeText = error.localizedDescription
+                    alert.runModal()
+                }
+            }
+        }
     }
 
     /// For a resumed meeting, concatenates the prior transcript with the newly
@@ -11468,30 +11630,37 @@ public final class MuesliController: NSObject {
         let title = matchingEvent?.title ?? (candidate.platform == .unknown ? candidate.appName : candidate.platform.displayName)
         presentedMeetingCandidate = candidate
         let preferredScreen = meetingSourceWindowLocator.screen(for: candidate)
+        // The button records with the remembered capture mode; the dropdown offers the other one.
+        let defaultCaptureMode = config.meetingCaptureMode
+        let startDetectedMeeting: (MeetingCaptureMode) -> Void = { [weak self] captureMode in
+            guard let self else { return }
+            let calendarEvent = self.matchingCalendarEvent(for: candidate)
+            let recordingTitle = calendarEvent?.title ?? (candidate.platform == .unknown ? candidate.appName : candidate.platform.displayName)
+            if self.startMeetingRecordingFromEntryPoint(
+                title: recordingTitle,
+                calendarOccurrence: calendarEvent?.calendarOccurrence,
+                autoStopSource: MeetingAutoStopSource(candidate: candidate),
+                presentation: .backgroundPill,
+                startOrigin: .detectedPrompt,
+                captureMode: captureMode
+            ) {
+                self.meetingMonitor.markRecordingStarted(candidate)
+                self.presentedMeetingCandidate = nil
+                self.showPendingMeetingCompletionNotificationIfPossible()
+            } else {
+                self.meetingMonitor.refreshState()
+            }
+        }
         let didShow = meetingNotification.show(
             promptID: candidate.id,
             title: "Meeting detected",
             subtitle: title,
+            actionLabel: defaultCaptureMode.buttonLabel,
             preferredScreen: preferredScreen,
             platform: MeetingPlatform(candidate.platform),
-            onStartRecording: { [weak self] in
-                guard let self else { return }
-                let calendarEvent = self.matchingCalendarEvent(for: candidate)
-                let recordingTitle = calendarEvent?.title ?? (candidate.platform == .unknown ? candidate.appName : candidate.platform.displayName)
-                if self.startMeetingRecordingFromEntryPoint(
-                    title: recordingTitle,
-                    calendarOccurrence: calendarEvent?.calendarOccurrence,
-                    autoStopSource: MeetingAutoStopSource(candidate: candidate),
-                    presentation: .backgroundPill,
-                    startOrigin: .detectedPrompt
-                ) {
-                    self.meetingMonitor.markRecordingStarted(candidate)
-                    self.presentedMeetingCandidate = nil
-                    self.showPendingMeetingCompletionNotificationIfPossible()
-                } else {
-                    self.meetingMonitor.refreshState()
-                }
-            },
+            onStartRecording: { startDetectedMeeting(defaultCaptureMode) },
+            secondaryActionLabel: defaultCaptureMode.other.buttonLabel,
+            onSecondaryAction: { startDetectedMeeting(defaultCaptureMode.other) },
             onDismiss: { [weak self] in
                 guard let self else { return }
                 self.presentedMeetingCandidate = nil

@@ -695,6 +695,9 @@ extension MuesliController {
         toggle("calendar_meeting_links_only", "Only show events with a meeting link", \.calendarMeetingLinksOnly,
                apply: updateCalendarMeetingLinkFilter)
         toggle("meeting_detection", "Detected meeting notifications", \.showMeetingDetectionNotification)
+        menu("meeting_capture_mode", "Default meeting capture", MeetingCaptureMode.allCases, \.meetingCaptureMode, title: { $0.label })
+        toggle("meeting_window_title", "Use the meeting app's window title", \.useMeetingAppWindowTitle)
+        toggle("notion_auto_export", "Export finished meetings to Notion", \.notionAutoExport)
         toggle("meeting_auto_stop", "Stop recording when a meeting ends", \.meetingAutoStopEnabled,
                apply: setMeetingAutoStopEnabled)
         toggle("meeting_hook", "Post-meeting hook", \.meetingHookEnabled)

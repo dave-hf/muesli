@@ -2478,6 +2478,20 @@ struct SettingsView: View {
             }
 
             settingsSection("Recording") {
+                settingsRow(
+                    "Default capture",
+                    description: "Audio + Screen also records the meeting app's window. The menu bar and the Meeting detected panel offer both; the one you pick last becomes the default."
+                ) {
+                    settingsControl("meeting_capture_mode")
+                }
+                Divider().background(MuesliTheme.surfaceBorder)
+                settingsCompactRow(
+                    "Use the meeting app's window title",
+                    description: "Names meetings without a calendar event after the Teams, Zoom, Webex or Meet window instead of an AI-generated title."
+                ) {
+                    settingsControl("meeting_window_title")
+                }
+                Divider().background(MuesliTheme.surfaceBorder)
                 settingsCompactRow("Auto-record calendar meetings") {
                     settingsControl("auto_record_meetings")
                 }
@@ -2517,6 +2531,47 @@ struct SettingsView: View {
                     settingsRow("File format") {
                         settingsControl("export_format")
                     }
+                }
+            }
+
+            settingsSection("Folder Rules") {
+                MeetingFolderRulesEditor(controller: controller, savedRules: appState.config.meetingFolderRules)
+            }
+
+            settingsSection("Notion") {
+                settingsRow(
+                    "Integration token",
+                    description: "Create an internal integration at notion.so/profile/integrations, then share your meetings database with it (••• → Connections).",
+                    controlWidth: meetingControlWidth
+                ) {
+                    PastableSecureField(
+                        text: appState.config.notionAPIToken,
+                        placeholder: "ntn_…",
+                        commitsOnEndEditing: true,
+                        onChange: { value in controller.updateConfig { $0.notionAPIToken = value.trimmingCharacters(in: .whitespacesAndNewlines) } }
+                    )
+                    .frame(height: 22)
+                }
+                Divider().background(MuesliTheme.surfaceBorder)
+                settingsRow(
+                    "Database",
+                    description: "Paste the link of the Notion database that should receive meetings.",
+                    controlWidth: meetingControlWidth
+                ) {
+                    PastableTextField(
+                        text: appState.config.notionDatabaseID,
+                        placeholder: "https://www.notion.so/…",
+                        commitsOnEndEditing: true,
+                        onChange: { value in controller.updateConfig { $0.notionDatabaseID = value.trimmingCharacters(in: .whitespacesAndNewlines) } }
+                    )
+                    .frame(height: 22)
+                }
+                Divider().background(MuesliTheme.surfaceBorder)
+                settingsCompactRow(
+                    "Export finished meetings automatically",
+                    description: "Otherwise use the Notion button on a meeting."
+                ) {
+                    settingsControl("notion_auto_export")
                 }
             }
 
