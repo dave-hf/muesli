@@ -277,9 +277,9 @@ final class VisualMemoryController {
 
     /// Picks the meeting window to record without asking: a window owned by one of
     /// `bundleIDs` (in priority order), preferring call-like titles, then the largest.
-    static func autoSelectMeetingWindow(from windows: [SCWindow], bundleIDs: [String]) -> SCWindow? {
+    static func autoSelectMeetingWindow(from windows: [SCWindow], bundleIDs: [String],
+                                        expectedTitle: String? = nil) -> SCWindow? {
         let selfPID = ProcessInfo.processInfo.processIdentifier
-        let callHints = ["meeting", "call", "reunión", "llamada", "zoom meeting", "meet -", "meet –", "huddle"]
         for bundleID in bundleIDs where !bundleID.isEmpty {
             let candidates = windows.filter { window in
                 guard let app = window.owningApplication, app.processID != selfPID,
@@ -288,19 +288,44 @@ final class VisualMemoryController {
                 return true
             }
             guard !candidates.isEmpty else { continue }
-            func score(_ window: SCWindow) -> (Int, CGFloat) {
-                let title = (window.title ?? "").lowercased()
-                let hinted = callHints.contains { title.contains($0) } ? 1 : 0
-                return (hinted, window.frame.width * window.frame.height)
-            }
-            return candidates.max { score($0) < score($1) }
+            let index = bestMeetingWindowIndex(
+                candidates.map { (title: $0.title, area: $0.frame.width * $0.frame.height) },
+                expectedTitle: expectedTitle
+            )
+            return index.map { candidates[$0] }
         }
         return nil
+    }
+
+    /// Ranks a meeting app's windows: first one titled like this meeting, then any window
+    /// whose title names a meeting rather than an app section (Teams' "Chat | …",
+    /// "Activity | …"), then call words in the title, then the largest window. The main
+    /// Teams window (chat) is usually the biggest, so size alone picks the wrong one.
+    nonisolated static func bestMeetingWindowIndex(_ windows: [(title: String?, area: CGFloat)], expectedTitle: String?) -> Int? {
+        let callHints = ["meeting", "call", "reunión", "llamada", "zoom meeting", "meet -", "meet –", "huddle"]
+        let expected = expectedTitle.flatMap { MeetingWindowTitleReader.clean($0) ?? $0 }?
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        func score(_ window: (title: String?, area: CGFloat)) -> (Int, Int, Int, CGFloat) {
+            let raw = window.title ?? ""
+            let cleaned = MeetingWindowTitleReader.clean(raw)?.lowercased()
+            let matchesMeeting: Int
+            if let expected, !expected.isEmpty, let cleaned, cleaned == expected || cleaned.contains(expected) || expected.contains(cleaned) {
+                matchesMeeting = 1
+            } else {
+                matchesMeeting = 0
+            }
+            let namesMeeting = cleaned == nil ? 0 : 1
+            let lowered = raw.lowercased()
+            let hinted = callHints.contains { lowered.contains($0) } ? 1 : 0
+            return (matchesMeeting, namesMeeting, hinted, window.area)
+        }
+        return windows.indices.max { score(windows[$0]) < score(windows[$1]) }
     }
 
     /// Starts screen recording directly on the meeting app's window when one is found;
     /// otherwise falls back to the source picker (when a presentation window is available).
     func requestAutomaticRecording(meetingID: Int64, sessionID: UUID, startedAt: Date, preferredBundleIDs: [String],
+                                   expectedTitle: String? = nil,
                                    fallbackPresentationWindow: @escaping () -> NSWindow?, isStillActive: @escaping () -> Bool) {
         guard recordingMeetingID == nil, !isPreparing, !isFinalizing else { return }
         isPreparing = true; message = nil; messageMeetingID = meetingID; token = UUID()
@@ -319,7 +344,8 @@ final class VisualMemoryController {
                 }
                 let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
                 guard token == attempt, isStillActive() else { return }
-                guard let window = Self.autoSelectMeetingWindow(from: content.windows, bundleIDs: preferredBundleIDs),
+                guard let window = Self.autoSelectMeetingWindow(from: content.windows, bundleIDs: preferredBundleIDs,
+                                                                expectedTitle: expectedTitle),
                       let app = window.owningApplication else {
                     fallBackToPicker = true
                     return

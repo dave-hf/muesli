@@ -8339,6 +8339,7 @@ public final class MuesliController: NSObject {
             sessionID: session.screenRecordingSessionID,
             startedAt: session.startTime ?? Date(),
             preferredBundleIDs: preferredMeetingWindowBundleIDs(),
+            expectedTitle: meeting(id: id)?.title,
             fallbackPresentationWindow: { [weak self] in self?.alertPresentationWindow(showHistoryIfNeeded: true) }
         ) { [weak self] in
             self?.activeMeetingID == id && self?.activeMeetingSession?.isPaused == false
