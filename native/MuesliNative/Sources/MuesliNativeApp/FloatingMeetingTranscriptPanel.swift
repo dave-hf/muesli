@@ -31,13 +31,24 @@ enum FloatingMeetingTranscriptPlacement {
     }
 }
 
+enum FloatingMeetingPanelTab: Equatable {
+    case notes
+    case transcript
+}
+
 enum FloatingMeetingTranscriptInteraction: Equatable {
     case dismiss
     case copy
     case openMeeting
     case togglePause
+    case selectNotes
+    case selectTranscript
 
-    static func action(at point: NSPoint, in panelFrame: NSRect) -> Self? {
+    /// Width of each header tab ("Notes", "Transcript"), starting at the 16pt leading padding.
+    static let tabWidth: CGFloat = 76
+    static let leadingPadding: CGFloat = 16
+
+    static func action(at point: NSPoint, in panelFrame: NSRect, hasNotesTab: Bool = false) -> Self? {
         guard panelFrame.contains(point) else { return nil }
         let headerMinY = panelFrame.maxY - 42
         guard point.y >= headerMinY else { return nil }
@@ -54,7 +65,19 @@ enum FloatingMeetingTranscriptInteraction: Equatable {
         if point.x >= panelFrame.maxX - 112 {
             return .togglePause
         }
-        return .openMeeting
+        guard hasNotesTab else { return .openMeeting }
+        // With tabs: [Notes][Transcript] … ● [open] [pause] [hide] [copy]
+        if point.x >= panelFrame.maxX - 144 {
+            return .openMeeting
+        }
+        let offset = point.x - panelFrame.minX - leadingPadding
+        if offset >= 0, offset < tabWidth {
+            return .selectNotes
+        }
+        if offset >= tabWidth, offset < tabWidth * 2 {
+            return .selectTranscript
+        }
+        return nil
     }
 }
 
@@ -65,6 +88,12 @@ final class FloatingMeetingTranscriptModel {
     var isPaused = false
     var isPresented = false
     var didCopy = false
+    /// The meeting's own notes (the same notes as in the meeting view). Only shown
+    /// when a notes source is connected; they go to the AI summary as user notes.
+    var hasNotesTab = false
+    var tab: FloatingMeetingPanelTab = .notes
+    var notes = ""
+    var isEditingNotes = false
 
     func update(transcript: String, partialYou: String, partialOthers: String) {
         presentation.update(
@@ -74,13 +103,15 @@ final class FloatingMeetingTranscriptModel {
         )
     }
 
+    var showsNotes: Bool { hasNotesTab && tab == .notes }
+
     func copyToPasteboard() {
-        let text = LiveTranscriptCopyContent.text(
+        let text = showsNotes ? notes : LiveTranscriptCopyContent.text(
             transcript: presentation.transcript,
             partialYou: presentation.partialYou,
             partialOthers: presentation.partialOthers
         )
-        guard !text.isEmpty else { return }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         showCopyConfirmation()
@@ -91,6 +122,8 @@ final class FloatingMeetingTranscriptModel {
         isPaused = false
         isPresented = false
         didCopy = false
+        notes = ""
+        isEditingNotes = false
     }
 
     func showCopyConfirmation() {
@@ -116,6 +149,22 @@ final class FloatingMeetingTranscriptPanelController {
     private let onDismiss: () -> Void
     private let onTogglePause: () -> Void
     private var hostingView: FirstMouseHostingView<FloatingMeetingTranscriptPanelView>?
+
+    /// Reads the active meeting's notes. Setting it adds the Notes tab.
+    var notesProvider: (() -> String)? {
+        didSet { model.hasNotesTab = notesProvider != nil }
+    }
+    /// Called on every edit in the Notes tab.
+    var onNotesChanged: ((String) -> Void)?
+
+    /// True while the Notes editor has keyboard focus; the panel stays open meanwhile.
+    var isEditingNotes: Bool {
+        model.isEditingNotes && hostingView?.window?.isKeyWindow == true
+    }
+
+    func endNotesEditing() {
+        model.isEditingNotes = false
+    }
 
     init(
         usesNotchBackground: Bool = false,
@@ -156,6 +205,9 @@ final class FloatingMeetingTranscriptPanelController {
         }
         hostingView.frame = frame
         hostingView.isHidden = false
+        if let notesProvider, !model.isEditingNotes {
+            model.notes = notesProvider()
+        }
         model.isPresented = true
     }
 
@@ -198,7 +250,8 @@ final class FloatingMeetingTranscriptPanelController {
             : localPoint
         guard let interaction = FloatingMeetingTranscriptInteraction.action(
             at: interactionPoint,
-            in: hostingView.bounds
+            in: hostingView.bounds,
+            hasNotesTab: model.hasNotesTab
         ) else { return false }
 
         switch interaction {
@@ -210,6 +263,11 @@ final class FloatingMeetingTranscriptPanelController {
             onOpenNotes()
         case .togglePause:
             onTogglePause()
+        case .selectNotes:
+            model.tab = .notes
+        case .selectTranscript:
+            model.isEditingNotes = false
+            model.tab = .transcript
         }
         return true
     }
@@ -226,7 +284,8 @@ final class FloatingMeetingTranscriptPanelController {
                 onHoverChanged: onHoverChanged,
                 onOpenNotes: onOpenNotes,
                 onDismiss: onDismiss,
-                onTogglePause: onTogglePause
+                onTogglePause: onTogglePause,
+                onNotesChanged: { [weak self] notes in self?.onNotesChanged?(notes) }
             )
         )
         if usesNotchBackground { hostingView.appearance = NSAppearance(named: .darkAqua) }
@@ -242,6 +301,8 @@ private struct FloatingMeetingTranscriptPanelView: View {
     let onOpenNotes: () -> Void
     let onDismiss: () -> Void
     let onTogglePause: () -> Void
+    let onNotesChanged: (String) -> Void
+    @FocusState private var notesFocused: Bool
 
     private var partialYou: String {
         model.presentation.partialYou.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -256,7 +317,8 @@ private struct FloatingMeetingTranscriptPanelView: View {
     }
 
     private var copyText: String {
-        LiveTranscriptCopyContent.text(
+        if model.showsNotes { return model.notes.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return LiveTranscriptCopyContent.text(
             transcript: model.presentation.transcript,
             partialYou: model.presentation.partialYou,
             partialOthers: model.presentation.partialOthers
@@ -268,7 +330,11 @@ private struct FloatingMeetingTranscriptPanelView: View {
             VStack(spacing: 0) {
                 header
                 Divider().background(MuesliTheme.surfaceBorder)
-                transcript
+                if model.showsNotes {
+                    notesEditor
+                } else {
+                    transcript
+                }
             }
             .frame(
                 width: FloatingMeetingTranscriptPlacement.panelSize.width,
@@ -295,20 +361,41 @@ private struct FloatingMeetingTranscriptPanelView: View {
 
     private var header: some View {
         HStack(spacing: MuesliTheme.spacing8) {
-            Button(action: onOpenNotes) {
-                Text("Live transcript")
-                    .font(MuesliTheme.callout().weight(.semibold))
-                    .foregroundStyle(MuesliTheme.textPrimary)
+            if model.hasNotesTab {
+                HStack(spacing: 0) {
+                    tabButton("Notes", tab: .notes)
+                    tabButton("Transcript", tab: .transcript)
+                }
+                Spacer()
+                Circle()
+                    .fill(model.isPaused ? MuesliTheme.textTertiary : MuesliTheme.success)
+                    .frame(width: 6, height: 6)
+                    .help(model.isPaused ? "Paused" : "Live")
+                Button(action: onOpenNotes) {
+                    Image(systemName: "arrow.up.forward.app")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(MuesliTheme.textSecondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Open the meeting in muesli")
+            } else {
+                Button(action: onOpenNotes) {
+                    Text("Live transcript")
+                        .font(MuesliTheme.callout().weight(.semibold))
+                        .foregroundStyle(MuesliTheme.textPrimary)
+                }
+                .buttonStyle(.plain)
+                .help("Open meeting notes")
+                Spacer()
+                Circle()
+                    .fill(model.isPaused ? MuesliTheme.textTertiary : MuesliTheme.success)
+                    .frame(width: 6, height: 6)
+                Text(model.isPaused ? "Paused" : "Live")
+                    .font(MuesliTheme.caption())
+                    .foregroundStyle(MuesliTheme.textSecondary)
             }
-            .buttonStyle(.plain)
-            .help("Open meeting notes")
-            Spacer()
-            Circle()
-                .fill(model.isPaused ? MuesliTheme.textTertiary : MuesliTheme.success)
-                .frame(width: 6, height: 6)
-            Text(model.isPaused ? "Paused" : "Live")
-                .font(MuesliTheme.caption())
-                .foregroundStyle(MuesliTheme.textSecondary)
             Button(action: onTogglePause) {
                 Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
                     .font(.system(size: 12, weight: .semibold))
@@ -337,7 +424,7 @@ private struct FloatingMeetingTranscriptPanelView: View {
             }
             .buttonStyle(.plain)
             .disabled(copyText.isEmpty)
-            .help("Copy transcript")
+            .help(model.showsNotes ? "Copy notes" : "Copy transcript")
         }
         .padding(.horizontal, MuesliTheme.spacing16)
         .frame(height: 42)
@@ -356,6 +443,58 @@ private struct FloatingMeetingTranscriptPanelView: View {
             )
         }
         .defaultScrollAnchor(.bottom)
+    }
+
+    private func tabButton(_ title: String, tab: FloatingMeetingPanelTab) -> some View {
+        let selected = model.tab == tab
+        return Button {
+            if tab == .transcript { model.isEditingNotes = false }
+            model.tab = tab
+        } label: {
+            Text(title)
+                .font(MuesliTheme.callout().weight(selected ? .semibold : .regular))
+                .foregroundStyle(selected ? MuesliTheme.textPrimary : MuesliTheme.textSecondary)
+                .frame(width: FloatingMeetingTranscriptInteraction.tabWidth - 4, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(selected ? MuesliTheme.surfaceBorder.opacity(0.9) : Color.clear)
+                )
+                .frame(width: FloatingMeetingTranscriptInteraction.tabWidth, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var notesEditor: some View {
+        ZStack(alignment: .topLeading) {
+            TextEditor(text: Binding(
+                get: { model.notes },
+                set: { newValue in
+                    guard newValue != model.notes else { return }
+                    model.notes = newValue
+                    onNotesChanged(newValue)
+                }
+            ))
+            .font(MuesliTheme.body())
+            .scrollContentBackground(.hidden)
+            .focused($notesFocused)
+            .padding(.horizontal, MuesliTheme.spacing8)
+            .padding(.vertical, MuesliTheme.spacing8)
+            if model.notes.isEmpty {
+                Text("Type your notes. They're added to the AI summary when the meeting ends.")
+                    .font(MuesliTheme.body())
+                    .foregroundStyle(MuesliTheme.textTertiary)
+                    .padding(.horizontal, MuesliTheme.spacing12 + 1)
+                    .padding(.vertical, MuesliTheme.spacing8)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onChange(of: notesFocused) { _, focused in
+            model.isEditingNotes = focused
+        }
+        .onChange(of: model.isEditingNotes) { _, editing in
+            if !editing, notesFocused { notesFocused = false }
+        }
     }
 
     private func copyTranscript() {

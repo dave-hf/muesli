@@ -8339,6 +8339,7 @@ public final class MuesliController: NSObject {
             sessionID: session.screenRecordingSessionID,
             startedAt: session.startTime ?? Date(),
             preferredBundleIDs: preferredMeetingWindowBundleIDs(),
+            expectedTitle: meeting(id: id)?.title,
             fallbackPresentationWindow: { [weak self] in self?.alertPresentationWindow(showHistoryIfNeeded: true) }
         ) { [weak self] in
             self?.activeMeetingID == id && self?.activeMeetingSession?.isPaused == false
@@ -9414,6 +9415,15 @@ public final class MuesliController: NSObject {
                 }
                 indicator.meetingSystemPowerProvider = { [weak meetingSession] in
                     meetingSession?.currentSystemPower() ?? -160
+                }
+                // Notes tab in the hover panel edits this meeting's own notes, which
+                // the AI summary reads as user notes.
+                indicator.meetingNotesProvider = { [weak self] in
+                    self?.manualNotesForLiveMeeting(id: meetingID) ?? ""
+                }
+                indicator.onMeetingNotesChanged = { [weak self] notes in
+                    guard let self, self.activeMeetingID == meetingID else { return }
+                    self.cacheMeetingManualNotes(id: meetingID, notes: notes)
                 }
                 indicator.setMeetingRecording(true, config: config)
                 let captureMode = pendingMeetingCaptureMode ?? self.config.meetingCaptureMode

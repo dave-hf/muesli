@@ -126,3 +126,41 @@ struct MeetingNotionExporterTests {
         return try! JSONDecoder().decode(MeetingRecord.self, from: Data(json.utf8))
     }
 }
+
+@Suite("Meeting window choice for Audio + Screen")
+struct MeetingWindowChoiceTests {
+    private let chat = (title: Optional("Chat | Learner pod - Daily | Learnlight | someone@example.com | Microsoft Teams"),
+                        area: CGFloat(1600 * 1000))
+    private let meeting = (title: Optional("Learner pod - Daily | Learnlight | someone@example.com"),
+                           area: CGFloat(900 * 600))
+
+    @Test("The meeting window beats the larger chat window that shows the meeting's chat")
+    func meetingBeatsChat() {
+        #expect(VisualMemoryController.bestMeetingWindowIndex([chat, meeting], expectedTitle: "Learner pod - Daily") == 1)
+        #expect(VisualMemoryController.bestMeetingWindowIndex([chat, meeting], expectedTitle: nil) == 1)
+    }
+
+    @Test("A window titled like this meeting beats another meeting-like window")
+    func expectedTitleWins() {
+        let other = (title: Optional("Kon Kruglyak | Learnlight | someone@example.com"), area: CGFloat(1200 * 900))
+        #expect(VisualMemoryController.bestMeetingWindowIndex([other, meeting], expectedTitle: "Learner pod - Daily") == 1)
+    }
+
+    @Test("Without a meeting window, the compact view or else the largest window is used")
+    func fallsBackToLargest() {
+        let activity = (title: Optional("Activity | Learnlight | someone@example.com | Microsoft Teams"), area: CGFloat(800 * 600))
+        let compact = (title: Optional("Meeting compact view"), area: CGFloat(300 * 200))
+        // Teams' mini meeting window still shows the call, so it beats chat.
+        #expect(VisualMemoryController.bestMeetingWindowIndex([compact, chat, activity], expectedTitle: nil) == 0)
+        // Only section windows: take the largest, as before.
+        #expect(VisualMemoryController.bestMeetingWindowIndex([activity, chat], expectedTitle: nil) == 1)
+        #expect(VisualMemoryController.bestMeetingWindowIndex([], expectedTitle: nil) == nil)
+    }
+
+    @Test("Zoom meeting windows still win over the Zoom home window")
+    func zoom() {
+        let home = (title: Optional("Zoom Workplace"), area: CGFloat(1200 * 800))
+        let call = (title: Optional("Zoom Meeting"), area: CGFloat(1000 * 700))
+        #expect(VisualMemoryController.bestMeetingWindowIndex([home, call], expectedTitle: nil) == 1)
+    }
+}

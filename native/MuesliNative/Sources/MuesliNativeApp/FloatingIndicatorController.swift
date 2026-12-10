@@ -291,6 +291,14 @@ final class FloatingIndicatorController: NSObject {
     /// Call-audio (system output) level during meetings. When set, the classic
     /// pill splits its bars into a dual meter: left = your mic, right = call audio.
     var meetingSystemPowerProvider: (() -> Float)?
+    /// The active meeting's notes for the hover panel's Notes tab (nil: no Notes tab).
+    var meetingNotesProvider: (() -> String)? {
+        didSet { meetingTranscriptPanel.notesProvider = meetingNotesProvider }
+    }
+    var onMeetingNotesChanged: ((String) -> Void)? {
+        didSet { meetingTranscriptPanel.onNotesChanged = onMeetingNotesChanged }
+    }
+    private var panelResignKeyObserver: NSObjectProtocol?
     private var smoothedSystemAmplitude: CGFloat = 0
     private static let systemMeterColor = NSColor(calibratedRed: 0.45, green: 0.78, blue: 1.0, alpha: 0.95)
     private var hasDictationOverlap: Bool { isMeetingRecording && dictationPresentation != .idle }
@@ -752,6 +760,8 @@ final class FloatingIndicatorController: NSObject {
         if !recording {
             meetingPowerProvider = nil
             meetingSystemPowerProvider = nil
+            meetingNotesProvider = nil
+            onMeetingNotesChanged = nil
         }
     }
 
@@ -1889,7 +1899,8 @@ final class FloatingIndicatorController: NSObject {
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
             guard !self.pointerIsInsidePanel(),
-                  !self.meetingTranscriptPanel.containsMouseLocation() else { return }
+                  !self.meetingTranscriptPanel.containsMouseLocation(),
+                  !self.meetingTranscriptPanel.isEditingNotes else { return }
             self.hideMeetingTranscript()
         }
         hoverExitWorkItem = workItem
@@ -2589,6 +2600,18 @@ final class FloatingIndicatorController: NSObject {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.leftMouseDownHandler = { [weak self] windowPoint in
             self?.meetingTranscriptPanel.handleClick(atWindowPoint: windowPoint) ?? false
+        }
+        // Typing in the Notes tab keeps the panel open; once focus moves to another
+        // window, stop editing and let the usual hover-exit close it.
+        if let panelResignKeyObserver { NotificationCenter.default.removeObserver(panelResignKeyObserver) }
+        panelResignKeyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.meetingTranscriptPanel.isVisible else { return }
+                self.meetingTranscriptPanel.endNotesEditing()
+                self.scheduleMeetingTranscriptHoverExit()
+            }
         }
 
         let containerView = NSView(frame: NSRect(origin: .zero, size: panel.frame.size))
