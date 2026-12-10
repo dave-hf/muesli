@@ -461,6 +461,40 @@ struct FloatingMeetingTranscriptTests {
         ) == nil)
     }
 
+    @Test("hover panel header with Notes and Transcript tabs routes clicks to tabs and buttons")
+    func overlayClickRoutingWithNotesTab() {
+        let frame = NSRect(x: 100, y: 100, width: 360, height: 320)
+        func action(_ x: CGFloat, _ y: CGFloat = 400) -> FloatingMeetingTranscriptInteraction? {
+            FloatingMeetingTranscriptInteraction.action(at: NSPoint(x: x, y: y), in: frame, hasNotesTab: true)
+        }
+        #expect(action(120) == .selectNotes)          // 4pt into the first tab
+        #expect(action(190) == .selectNotes)
+        #expect(action(200) == .selectTranscript)     // second tab starts at 16 + 76
+        #expect(action(260) == .selectTranscript)
+        #expect(action(300) == nil)                   // gap between tabs and buttons
+        #expect(action(330) == .openMeeting)
+        #expect(action(368) == .togglePause)
+        #expect(action(390) == .dismiss)
+        #expect(action(430) == .copy)
+        #expect(action(150, 250) == nil)              // body clicks reach the notes editor
+        // Without the Notes tab the whole title area still opens the meeting.
+        #expect(FloatingMeetingTranscriptInteraction.action(at: NSPoint(x: 150, y: 400), in: frame) == .openMeeting)
+    }
+
+    @Test("copy uses the notes on the Notes tab and the transcript otherwise")
+    @MainActor
+    func panelCopySource() {
+        let model = FloatingMeetingTranscriptModel()
+        model.notes = "Ask about the pilot dates"
+        #expect(model.showsNotes == false)            // no notes source connected
+        model.hasNotesTab = true
+        #expect(model.showsNotes)
+        model.tab = .transcript
+        #expect(model.showsNotes == false)
+        model.reset()
+        #expect(model.notes.isEmpty)
+    }
+
     @Test("floating panel can receive controls without becoming the main window")
     @MainActor
     func floatingPanelIsInteractive() {
