@@ -325,7 +325,7 @@ final class VisualMemoryController {
     /// Starts screen recording directly on the meeting app's window when one is found;
     /// otherwise falls back to the source picker (when a presentation window is available).
     func requestAutomaticRecording(meetingID: Int64, sessionID: UUID, startedAt: Date, preferredBundleIDs: [String],
-                                   expectedTitle: String? = nil,
+                                   expectedTitle: String? = nil, preferredWindowID: CGWindowID? = nil,
                                    fallbackPresentationWindow: @escaping () -> NSWindow?, isStillActive: @escaping () -> Bool) {
         guard recordingMeetingID == nil, !isPreparing, !isFinalizing else { return }
         isPreparing = true; message = nil; messageMeetingID = meetingID; token = UUID()
@@ -344,8 +344,10 @@ final class VisualMemoryController {
                 }
                 let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
                 guard token == attempt, isStillActive() else { return }
-                guard let window = Self.autoSelectMeetingWindow(from: content.windows, bundleIDs: preferredBundleIDs,
-                                                                expectedTitle: expectedTitle),
+                // The window picked in the "Meeting detected" preview wins while it is still open.
+                let chosen = preferredWindowID.flatMap { id in content.windows.first { $0.windowID == id } }
+                guard let window = chosen ?? Self.autoSelectMeetingWindow(from: content.windows, bundleIDs: preferredBundleIDs,
+                                                                          expectedTitle: expectedTitle),
                       let app = window.owningApplication else {
                     fallBackToPicker = true
                     return

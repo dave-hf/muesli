@@ -85,7 +85,9 @@ final class MeetingNotificationController {
         onSecondaryAction: (() -> Void)? = nil,
         onDismiss: (() -> Void)? = nil,
         onAutoDismiss: (() -> Void)? = nil,
-        onClose: (() -> Void)? = nil
+        onClose: (() -> Void)? = nil,
+        accessoryView: NSView? = nil,
+        accessoryHeight: CGFloat = 0
     ) -> Bool {
         // Nil out onClose before close() so the old panel's teardown
         // doesn't fire its callback (e.g. resetting isShowingCalendarNotification).
@@ -137,7 +139,10 @@ final class MeetingNotificationController {
         let cardX = closeButtonSize / 2 + 1
         let topGutter: CGFloat = closeButtonSize / 2 + 1
         let width = cardWidth + cardX
-        let height = cardHeight + topGutter
+        // An accessory (the window preview) sits under the card, card width, 6pt apart.
+        let accessorySpace: CGFloat = accessoryView == nil ? 0 : accessoryHeight + 6
+        let cardY = accessorySpace
+        let height = cardHeight + topGutter + accessorySpace
         let margin: CGFloat = 16
         guard let frame = verifiedNotificationFrame(
             preferredScreen: preferredScreen,
@@ -170,7 +175,7 @@ final class MeetingNotificationController {
         contentView.onMouseExited = { [weak self] in self?.resumeDismissCountdown() }
         contentView.wantsLayer = true
 
-        let cardView = NSView(frame: NSRect(x: cardX, y: 0, width: cardWidth, height: cardHeight))
+        let cardView = NSView(frame: NSRect(x: cardX, y: cardY, width: cardWidth, height: cardHeight))
         cardView.wantsLayer = true
         cardView.layer?.cornerRadius = 10
         cardView.layer?.masksToBounds = true
@@ -192,12 +197,17 @@ final class MeetingNotificationController {
         let dismissButton = NotificationDismissButton.make(target: self, action: #selector(handleDismiss))
         dismissButton.frame = NSRect(
             x: cardX - closeButtonSize / 2,
-            y: cardHeight + topGutter - closeButtonSize,
+            y: cardY + cardHeight + topGutter - closeButtonSize,
             width: closeButtonSize,
             height: closeButtonSize
         )
         contentView.addSubview(dismissButton)
         contentView.hoverFrames = [cardView.frame, dismissButton.frame]
+        if let accessoryView {
+            accessoryView.frame = NSRect(x: cardX, y: 0, width: cardWidth, height: accessoryHeight)
+            contentView.addSubview(accessoryView)
+            contentView.hoverFrames.append(accessoryView.frame)
+        }
 
         // Platform icon + text layout
         if let icon = platformIcon {
