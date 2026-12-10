@@ -164,3 +164,25 @@ struct MeetingWindowChoiceTests {
         #expect(VisualMemoryController.bestMeetingWindowIndex([home, call], expectedTitle: nil) == 1)
     }
 }
+
+@Suite("Record window preview in the meeting pop-up")
+struct MeetingWindowPreviewTests {
+    @Test("The preview names the app above the window title, without the Teams suffix")
+    func labels() {
+        let teams = MeetingWindowPreviewView.labels(appName: "Microsoft Teams",
+                                                   windowTitle: "Chat | Learner pod - Daily | Microsoft Teams")
+        #expect(teams.heading == "Will record · Microsoft Teams")
+        #expect(teams.title == "Chat | Learner pod - Daily")
+        #expect(MeetingWindowPreviewView.labels(appName: nil, windowTitle: "  ").title == "Untitled window")
+        #expect(MeetingWindowPreviewView.labels(appName: "", windowTitle: nil).heading == "Will record · Window")
+    }
+
+    @Test("Change window menu items name the app and window and stay short")
+    func menuTitles() {
+        #expect(MeetingWindowPreviewView.menuTitle(appName: "Zoom", windowTitle: "Zoom Meeting") == "Zoom — Zoom Meeting")
+        #expect(MeetingWindowPreviewView.menuTitle(appName: "Safari", windowTitle: "") == "Safari")
+        let long = MeetingWindowPreviewView.menuTitle(appName: "Microsoft Teams", windowTitle: String(repeating: "x", count: 120))
+        #expect(long.count == 70)
+        #expect(long.hasSuffix("…"))
+    }
+}

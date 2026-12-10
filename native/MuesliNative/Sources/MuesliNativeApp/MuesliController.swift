@@ -979,6 +979,9 @@ public final class MuesliController: NSObject {
     private var activeMeetingAutoStop = MeetingAutoStopTracker()
     /// One-shot capture mode chosen at an explicit entry point (menu, notification).
     private var pendingMeetingCaptureMode: MeetingCaptureMode?
+    /// The window picked in the "Meeting detected" preview; recording uses it when it starts
+    /// soon after (a stale choice is ignored so a later meeting never records an old window).
+    private var pendingMeetingWindowChoice: (id: CGWindowID, chosenAt: Date)?
     private var activeMeetingSignalLossResponse: MeetingSignalLossResponse = .none
     private var meetingAutoStopObserver: MeetingAutoStopObserver?
     private var meetingAutoStopMeetingID: Int64?
@@ -8333,6 +8336,8 @@ public final class MuesliController: NSObject {
               visualMemory.recordingMeetingID == nil else { return }
         visualMemory.flushRecordingAudio = { [weak session] in session?.flushScreenRecordingAudio() }
         let router = visualMemory.audioRouter
+        let chosenWindowID = pendingMeetingWindowChoice.flatMap { Date().timeIntervalSince($0.chosenAt) < 120 ? $0.id : nil }
+        pendingMeetingWindowChoice = nil
         session.setScreenAudioSink { samples, microphone, startFrame in router.append(samples, microphone: microphone, startFrame: startFrame) }
         visualMemory.requestAutomaticRecording(
             meetingID: id,
@@ -8340,6 +8345,7 @@ public final class MuesliController: NSObject {
             startedAt: session.startTime ?? Date(),
             preferredBundleIDs: preferredMeetingWindowBundleIDs(),
             expectedTitle: meeting(id: id)?.title,
+            preferredWindowID: chosenWindowID,
             fallbackPresentationWindow: { [weak self] in self?.alertPresentationWindow(showHistoryIfNeeded: true) }
         ) { [weak self] in
             self?.activeMeetingID == id && self?.activeMeetingSession?.isPaused == false
@@ -11656,8 +11662,25 @@ public final class MuesliController: NSObject {
         let preferredScreen = meetingSourceWindowLocator.screen(for: candidate)
         // The button records with the remembered capture mode; the dropdown offers the other one.
         let defaultCaptureMode = config.meetingCaptureMode
-        let startDetectedMeeting: (MeetingCaptureMode) -> Void = { [weak self] captureMode in
+        // With Audio + Screen, show which window will be recorded and let the user change it.
+        var windowPreview: MeetingWindowPreviewView?
+        if defaultCaptureMode == .audioAndScreen {
+            let preview = MeetingWindowPreviewView(frame: .zero)
+            var bundleIDs = preferredMeetingWindowBundleIDs()
+            if let bundle = candidate.sourceBundleID {
+                bundleIDs.removeAll { $0 == bundle }
+                bundleIDs.insert(bundle, at: 0)
+            }
+            preview.load(meetingBundleIDs: bundleIDs, expectedTitle: matchingEvent?.title)
+            windowPreview = preview
+        }
+        let startDetectedMeeting: (MeetingCaptureMode) -> Void = { [weak self, weak windowPreview] captureMode in
             guard let self else { return }
+            if captureMode == .audioAndScreen, let id = windowPreview?.selectedWindowID {
+                self.pendingMeetingWindowChoice = (id, Date())
+            } else {
+                self.pendingMeetingWindowChoice = nil
+            }
             let calendarEvent = self.matchingCalendarEvent(for: candidate)
             let recordingTitle = calendarEvent?.title ?? (candidate.platform == .unknown ? candidate.appName : candidate.platform.displayName)
             if self.startMeetingRecordingFromEntryPoint(
@@ -11672,6 +11695,7 @@ public final class MuesliController: NSObject {
                 self.presentedMeetingCandidate = nil
                 self.showPendingMeetingCompletionNotificationIfPossible()
             } else {
+                self.pendingMeetingWindowChoice = nil
                 self.meetingMonitor.refreshState()
             }
         }
@@ -11706,7 +11730,9 @@ public final class MuesliController: NSObject {
                 self.presentedMeetingCandidate = nil
                 self.meetingMonitor.markPromptClosed(candidate)
                 self.showPendingMeetingCompletionNotificationIfPossible()
-            }
+            },
+            accessoryView: windowPreview,
+            accessoryHeight: windowPreview == nil ? 0 : MeetingWindowPreviewView.height
         )
         if didShow {
             meetingMonitor.markPromptShown(candidate)
